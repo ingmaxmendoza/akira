@@ -26,8 +26,9 @@ import urllib.parse
 import urllib.request
 from uuid import uuid4
 
-CONNECTOR = "http://127.0.0.1:23119/connector/saveItems"
+CONNECTOR = "http://127.0.0.1:23119/connector"
 UA = "akira-wikipedia-to-zotero/1.0"
+ITEM_KEY = "akira-item"  # connector key linking saveItems to its saveSingleFile follow-up
 
 
 def _get_json(url: str, tries: int = 6) -> dict | list:
@@ -172,23 +173,39 @@ def compare(titles: list[str], lang: str = "en", other: str = "es") -> list[dict
     return rows
 
 
-def save_payload(item: dict, url: str) -> dict:
-    return {"items": [item], "uri": url, "sessionID": str(uuid4())}
+def save_payload(item: dict, url: str, session: str, snapshot: bool = True) -> dict:
+    item = dict(item, id=ITEM_KEY)
+    if snapshot:
+        item["attachments"] = [{"title": "Snapshot", "mimeType": "text/html",
+                                "url": url, "singleFile": True}]
+    return {"items": [item], "uri": url, "sessionID": session}
 
 
-def save(item: dict, url: str) -> None:
-    body = json.dumps(save_payload(item, url)).encode()
-    req = urllib.request.Request(CONNECTOR, data=body, headers={
+def _post(path: str, body: dict, timeout: int = 60) -> None:
+    req = urllib.request.Request(CONNECTOR + path, data=json.dumps(body).encode(), headers={
         "Content-Type": "application/json",
         "User-Agent": UA,
         "X-Zotero-Connector-API-Version": "3",
     })
-    with urllib.request.urlopen(req, timeout=30) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         if r.status >= 300:
             raise RuntimeError(f"Zotero returned HTTP {r.status}")
 
 
-def run(args: list[str], lang: str, dry_run: bool, delay: float = 2.0) -> int:
+def save(item: dict, url: str, snapshot: bool = True) -> None:
+    """saveItems, then (for snapshots) a saveSingleFile keyed to the same session."""
+    session = str(uuid4())
+    _post("/saveItems", save_payload(item, url, session, snapshot))
+    if snapshot:
+        # ponytail: empty snapshotContent makes Zotero fetch the page itself, which is both
+        # less work here and a better capture than posting raw HTML -- measured on one
+        # article, Zotero's own fetch inlines resources (621KB) where bare HTML is 226KB.
+        # items[0].id must echo saveItems' id or the endpoint 500s on an undefined lookup.
+        _post("/saveSingleFile", {"sessionID": session, "url": url, "title": "Snapshot",
+                                  "snapshotContent": "", "items": [{"id": ITEM_KEY}]})
+
+
+def run(args: list[str], lang: str, dry_run: bool, delay: float = 2.0, snapshot: bool = True) -> int:
     """Import each input. Returns the count that failed."""
     failed = 0
     for i, arg in enumerate(args):
@@ -209,7 +226,7 @@ def run(args: list[str], lang: str, dry_run: bool, delay: float = 2.0) -> int:
             print(f"WOULD SAVE {label}")
             continue
         try:
-            save(item, url)
+            save(item, url, snapshot)
         except (urllib.error.URLError, OSError) as e:
             # ponytail: connection refused is the one failure worth its own message --
             # it is the expected mistake (Zotero closed) and the traceback hides the fix.
@@ -263,9 +280,13 @@ def self_test():
     which, note = pick(6532, 5658)
     assert which == "primary" and "thin" in note
 
-    payload = save_payload({"itemType": "encyclopediaArticle", "title": "Design"}, url)
+    payload = save_payload({"itemType": "encyclopediaArticle", "title": "Design"}, url, "sid")
     assert set(payload) == {"items", "uri", "sessionID"}
-    assert len(payload["items"]) == 1 and payload["uri"] == url
+    assert len(payload["items"]) == 1 and payload["uri"] == url and payload["sessionID"] == "sid"
+    # id is what saveSingleFile looks up; without it that endpoint 500s
+    assert payload["items"][0]["id"] == ITEM_KEY
+    assert payload["items"][0]["attachments"][0]["singleFile"] is True
+    assert "attachments" not in save_payload({"title": "D"}, url, "sid", snapshot=False)["items"][0]
     print("self-test OK")
 
 
@@ -280,6 +301,7 @@ if __name__ == "__main__":
     ap.add_argument("--compare", action="store_true", help="compare en/es article size for the given titles, import nothing")
     ap.add_argument("--other-lang", default="es", help="language to compare against (default: es)")
     ap.add_argument("--dry-run", action="store_true", help="fetch citations but do not save to Zotero")
+    ap.add_argument("--no-snapshot", action="store_true", help="skip the archived page snapshot (saved by default)")
     ap.add_argument("--delay", type=float, default=2.0, help="seconds between requests, Citoid rate-limits (default: 2.0)")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args()
@@ -321,6 +343,6 @@ if __name__ == "__main__":
         if gone := [r["title"] for r in rows if r["pick"] == "—"]:
             print(f"\nOn neither wiki ({len(gone)}): " + ", ".join(gone))
         sys.exit(0)
-    failed = run(inputs, a.lang, a.dry_run, a.delay)
+    failed = run(inputs, a.lang, a.dry_run, a.delay, snapshot=not a.no_snapshot)
     print(f"{len(inputs) - failed}/{len(inputs)} ok" + (f", {failed} skipped" if failed else ""))
     sys.exit(1 if failed else 0)
