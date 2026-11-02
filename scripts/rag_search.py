@@ -13,6 +13,9 @@ import numpy as np
 
 import rag_utils as U
 
+# Windows consoles default to cp1252: vault text with ⇄, →, etc. would crash print(). Show '?' instead.
+sys.stdout.reconfigure(errors="replace")
+
 _CACHE: dict = {}
 
 STEM_BOOST = 0.35
