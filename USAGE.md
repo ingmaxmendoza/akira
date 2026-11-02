@@ -23,6 +23,7 @@ Conventions shared by most scripts:
 | Script | What it does |
 |---|---|
 | `find_missing_pages.py` | Lists wikilinks that point to no existing file. |
+| `build_index.py` | Regenerates `akira/indexes/index.md`: every non-archived page grouped by category, sorted by stem (`--selftest` checks it). |
 | `audit_page_quality.py` | Audits every page against the Page Standard; writes a tiered worklist (fail-hard / fail-soft / stub / pass). Feeds the LM Studio batch runners below. |
 
 ### RAG (local search)
@@ -62,7 +63,7 @@ The build sequence for a new vault:
 5. **BUILD-EXHIBITIONS** — curated trails through the graph.
 
 After any agent session, run the maintenance loop:
-`find_missing_pages.py` → `rag_index.py --live`.
+`find_missing_pages.py` → `build_index.py` → `rag_index.py --live`.
 
 ### Unattended overnight runs (`workers/`)
 
