@@ -34,12 +34,13 @@ Conventions shared by most scripts:
 | `rag_utils.py` | Shared library (config loading, chunking, LM Studio client). Not run directly. |
 | `akira_mcp.py` | MCP server exposing search/read over the vault to LM Studio (or any MCP client). Only write path is saving query pages to `queries/`. |
 
-### Local-model helpers (LM Studio)
+### Local tooling (LM Studio, Whisper, PDFs)
 
 | Script | What it does |
 |---|---|
 | `lm.py` | One-shot prompt to LM Studio: `python scripts/lm.py "prompt"` or pipe a file in. |
 | `split_pdf.py` | Splits a big PDF into chunks that fit Claude's Read tool limits (20MB / 20 pages) — `python scripts/split_pdf.py "big.pdf"` writes `_partNN-of-MM.pdf` files next to the source. Used during source filling when an attachment is too large to read whole. Needs `pypdf`. |
+| `transcribe_media.py` | Transcribes audio/video to `.txt` with Whisper on CUDA — `python scripts/transcribe_media.py "folder/of/videos"` writes one transcript per file into `<src>/transcripts/`. Skips files already done, so rerun it when new videos land. Auto-detects language unless you pass `--language es`. Output is a raw transcript, not a vault page: hand it to an agent (or `lm.py`) to write the note. Needs `uv tool install whisper-ctranslate2 --with nvidia-cublas-cu12 --with nvidia-cudnn-cu12` and ffmpeg; `--device cpu --compute-type int8` if there's no NVIDIA GPU. |
 | `lmstudio_rewrite.py` | Rewrites pages to the Page Standard with a local model — `--from-audit DIR` picks batches from `audit_page_quality.py`'s worklist, or pass `--files` / `--list`. **You must supply `settings/lmstudio-rewrite-prompt.md`** (not shipped): a markdown file with a `## SYSTEM PROMPT` heading followed by a fenced code block holding the rewrite system prompt. |
 | `lmstudio_run.py` / `lmstudio-v2-run.py` | One-command batch runners: rewrite → verify → repeat. v2 adds live progress. |
 
