@@ -8,6 +8,7 @@ Usage:
 import argparse
 import re
 import sys
+import tempfile
 from itertools import zip_longest
 
 import numpy as np
@@ -24,12 +25,17 @@ ONE_WORD_SLOTS = (0, 1)  # a single word is usually a name or a term: exact hits
 
 
 def _load(cfg):
+    """The index in memory, read again when an indexer has changed it (the MCP server stays open for days)."""
     key = cfg["vault"]["repo_path"]
-    if key not in _CACHE:
-        con = U.open_db(cfg)
+    version, data = _CACHE.get(key, (None, None))
+    con = data[0] if data else U.open_db(cfg)
+    now = con.execute("PRAGMA data_version").fetchone()[0]   # changes when another program writes to the file
+    if now != version:
         notes = con.execute(
             "SELECT c.rowid, c.page_stem, c.path, c.section, c.text, p.type, p.status, p.title, c.embedding"
             " FROM chunks c JOIN pages p ON p.stem = c.page_stem").fetchall()
+        if not notes and data:   # rag_index.py --rebuild is running: keep the old index for now
+            return data
         if not notes:
             sys.exit("RAG store is empty — run: python scripts/rag_index.py --live")
         passages = con.execute(
@@ -38,8 +44,9 @@ def _load(cfg):
         dim = int(dict(con.execute("SELECT key, value FROM meta"))["embedding_dim"])
         mats = [np.frombuffer(b"".join(r[-1] for r in rows), dtype=kind).reshape(len(rows), dim).astype(np.float32)
                 for rows, kind in ((notes, np.float32), (passages, np.float16))]
-        _CACHE[key] = (con, notes, mats[0], passages, mats[1])
-    return _CACHE[key]
+        data = (con, notes, mats[0], passages, mats[1])
+        _CACHE[key] = (now, data)
+    return data
 
 
 def _words(text):
@@ -136,7 +143,27 @@ SELF_TEST = {
 }
 
 
+def check_reload():
+    """A search in a program that stays open has to see what an indexer writes later."""
+    with tempfile.TemporaryDirectory() as td:
+        cfg = {"vault": {"repo_path": td}, "index": {"store_path": "t.sqlite"}}
+        writer = U.open_db(cfg)
+        writer.execute("INSERT INTO meta(key, value) VALUES ('embedding_dim', '1')")
+        for n, stem in enumerate(("first", "second"), 1):
+            writer.execute("INSERT INTO pages(stem, path, type, title, status) VALUES (?, ?, 'concept', ?, '')", (stem, stem, stem))
+            writer.execute("INSERT INTO chunks(page_stem, path, section, text, embedding) VALUES (?, ?, '', 'x', ?)",
+                           (stem, stem, np.float32([1]).tobytes()))
+            writer.commit()
+            assert len(_load(cfg)[1]) == n and _load(cfg)[2].shape == (n, 1)
+        writer.execute("DELETE FROM chunks")
+        writer.commit()
+        assert len(_load(cfg)[1]) == 2   # an empty index in the middle of a rebuild does not stop the server
+        writer.close()
+        _CACHE.pop(td)[1][0].close()
+
+
 def self_test(cfg):
+    check_reload()
     failures = []
     for q, expected in SELF_TEST.items():
         stems = [d["stem"] for d in search(q, cfg)]
