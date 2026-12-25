@@ -19,7 +19,7 @@ You are given one topic stem, e.g. `posthumanism`. Read:
 - `akira/topics/{topic}.md` — the synthesis paragraph and the `## Sources`
   section (its member source pages).
 - Each wikilinked source under `## Sources` — specifically who wrote it and
-  who it is *about*, from the Key ideas and summary.
+  who it is *about*, from the lead and Summary.
 - `akira/templates/person.md` — the exact frontmatter/section shape.
 - `akira/entities/people/` — skim existing stems so you don't duplicate one
   that already exists.
@@ -50,10 +50,9 @@ yield zero — say so and stop, don't force one.
 
 Follow `akira/templates/person.md` exactly: `type: entity/person`, filed
 under `entities/people/`, stem `firstname-lastname` (kebab-case, e.g.
-`rosi-braidotti`). Body: `# Full Name`, a lead paragraph saying who they
-are and why the vault tracks them, then `## Key facts` (only facts that
-place them — not a full biography), then `## Connections` (concepts they
-originated, the vault's sources by/about them, topics their work feeds).
+`rosi-braidotti`). Follow `MD/STYLE-GUIDE.md` for structure and writing:
+the lead says who they are, then `## Life` and `## Work` with only what the
+sources give, then `## See also` and `## References`.
 
 ## 4. Quality bar
 

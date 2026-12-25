@@ -7,6 +7,7 @@ Usage:
     python scripts/rag_index.py --rebuild --live
 """
 import argparse
+import re
 from datetime import datetime, timezone
 
 import rag_utils as U
@@ -99,10 +100,13 @@ def index_vault(cfg, live: bool, rebuild: bool, embed_fn=None) -> dict:
 
         pieces = []  # (section, chunk_index, text)
         for section, text in U.split_sections(body):
+            if U.is_link_list(section):
+                continue
             for i, chunk in enumerate(U.chunk_text(text, max_chars, overlap)):
                 pieces.append((section, i, chunk))
         if pieces:
-            vecs = embed_fn([p[2] for p in pieces], cfg, prefix)
+            # [^note] markers stay in the stored text (they name author and page) but would blur the meaning vector
+            vecs = embed_fn([f"{title} - {p[0]}\n" + re.sub(r"\[\^[^\]]+\]", "", p[2]) for p in pieces], cfg, prefix)
             con.execute("INSERT OR REPLACE INTO meta VALUES('embedding_model',?)", (model,))
             con.execute("INSERT OR REPLACE INTO meta VALUES('embedding_dim',?)", (str(vecs.shape[1]),))
             for (section, i, chunk), vec in zip(pieces, vecs):
@@ -119,6 +123,9 @@ def index_vault(cfg, live: bool, rebuild: bool, embed_fn=None) -> dict:
             con.execute("DELETE FROM pages WHERE stem=?", (stem,))
             con.execute("DELETE FROM edges WHERE from_stem=?", (stem,))
             con.execute("DELETE FROM chunks WHERE page_stem=?", (stem,))
+    if live and (stats["changed"] or stats["deleted"]):
+        con.executescript("DELETE FROM chunks_fts; INSERT INTO chunks_fts(rowid, title, text)"
+                          " SELECT c.rowid, p.title, c.text FROM chunks c JOIN pages p ON p.stem = c.page_stem;")
     con.commit()
     print(f"scanned={stats['scanned']} changed={stats['changed']} "
           f"deleted={stats['deleted']} new_chunks={stats['chunks']} live={live}")

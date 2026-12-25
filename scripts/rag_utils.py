@@ -1,9 +1,7 @@
-"""Shared utilities for the Akira RAG layer.
-
-Spec: settings/rag-minimal-mcp-design.md
-"""
+"""Shared utilities for the Akira RAG layer. Spec: MD/AKIRA-V3.md section 6."""
 import hashlib
 import re
+import unicodedata
 import sqlite3
 import sys
 import tomllib
@@ -97,8 +95,14 @@ def chunk_text(text: str, max_chars: int, overlap: int) -> list[str]:
     return chunks
 
 
+def is_link_list(section: str) -> bool:
+    """Sections that only name other pages: noise for search, and `edges` already has the links."""
+    return section.strip().lower() in {"see also", "references", "sources used", "subpages"}
+
+
 def slugify(text: str) -> str:
-    s = re.sub(r"[^a-z0-9]+", "-", text.lower().encode("ascii", "ignore").decode()).strip("-")
+    text = unicodedata.normalize("NFKD", text.lower())  # "análisis" -> "analisis", not "anlisis"
+    s = re.sub(r"[^a-z0-9]+", "-", text.encode("ascii", "ignore").decode()).strip("-")
     return s[:60].rstrip("-")
 
 
@@ -134,6 +138,13 @@ CREATE TABLE IF NOT EXISTS chunks(
     chunk_id TEXT PRIMARY KEY, page_stem TEXT NOT NULL, path TEXT NOT NULL,
     section TEXT, chunk_index INTEGER, text TEXT NOT NULL, embedding BLOB);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS originals(
+    stem TEXT PRIMARY KEY, file TEXT NOT NULL, sig TEXT NOT NULL, text TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS passages(
+    id INTEGER PRIMARY KEY, stem TEXT NOT NULL, loc TEXT, text TEXT NOT NULL, embedding BLOB);
+CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(title, text, tokenize="unicode61 remove_diacritics 2");
+CREATE VIRTUAL TABLE IF NOT EXISTS passages_fts USING fts5(text, tokenize="unicode61 remove_diacritics 2");
+CREATE INDEX IF NOT EXISTS idx_passages_stem ON passages(stem);
 CREATE INDEX IF NOT EXISTS idx_edges_from ON edges(from_stem);
 CREATE INDEX IF NOT EXISTS idx_edges_to ON edges(to_stem);
 CREATE INDEX IF NOT EXISTS idx_chunks_page ON chunks(page_stem);

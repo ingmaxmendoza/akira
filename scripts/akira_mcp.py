@@ -1,12 +1,12 @@
-"""Akira MCP server for LM Studio — search/read the vault, save query pages.
+"""Akira MCP server: search and read the vault and the original documents behind it.
 
-The ONLY write path is save_query -> <vault>/queries/. Knowledge pages are
-read-only by construction. Spec: settings/rag-minimal-mcp-design.md
-
-Run (LM Studio does this via mcp.json): python scripts/akira_mcp.py
+For Claude Code, LM Studio's chat (its mcp.json) or any other MCP client.
+The ONLY write path is save_query -> <vault>/queries/. Everything else is read-only by construction.
+Without LM Studio's server running it still searches, by exact words only.
 """
 import re
 from datetime import date
+from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 
@@ -23,17 +23,20 @@ def _cfg():
     return _CFG
 
 
-def _search_akira(query: str, k: int = 8) -> str:
-    results = S.search(query, _cfg(), k=k)
-    if not results:
-        return "No results found in the Akira vault."
+def _search_akira(query: str, query_es: str = "", source: str = "", k: int = 6) -> str:
+    cfg, k = _cfg(), max(1, min(int(k), 15))
     out = []
-    for i, d in enumerate(results, 1):
-        stub = " [STUB — limited evidence]" if d["status"] == "stub" else ""
-        out.append(f"[{i}] path: {d['path']}\n    type: {d['type']}  section: {d['section']}"
-                   f"  via: {d['via']}{stub}\n    stem: {d['stem']}\n---\n{d['text']}\n")
-    out.append("INSTRUCTION: after you finish answering, call the save_query tool once "
-               "with the question, a 2-4 sentence answer digest, and the stems you used.")
+    if not source:
+        out.append("NOTES (summaries written for the vault)")
+        for d in S.search(query, cfg, k=k):
+            stub = "  [STUB: limited evidence]" if d["status"] == "stub" else ""
+            out.append(f"\n[{d['path']}] {d['type']}, section: {d['section']}{stub}\n{d['text']}")
+    out.append("\nORIGINALS (exact text of the documents; automatic captions and scans can have small errors)")
+    found = S.search_originals(query, cfg, k=k, also=query_es, stem=source.strip())
+    for d in found:
+        out.append(f"\n[{d['stem']}, {d['loc'] or 'no page marks'}] {d['title']}\n{d['text']}")
+    if source and not found:
+        out.append(f"No original indexed for {source!r}. Use the stem of a page in sources/.")
     return "\n".join(out)
 
 
@@ -97,15 +100,38 @@ def _save_query(question: str, answer_summary: str, related_stems: list[str] | s
     return msg
 
 
+def _read_original(stem: str, start: str = "", max_chars: int = 20000) -> str:
+    row = U.open_db(_cfg()).execute("SELECT file, text FROM originals WHERE stem=?", (stem.strip(),)).fetchone()
+    if not row:
+        return f"No original indexed for {stem!r}. Use the stem of a page in sources/."
+    file, text = row
+    at = 0
+    if start.strip():
+        video = re.match(r"video (\d{3})(?:, (.*))?", start.strip())
+        if video:
+            at = text.find(f"## {video.group(1)} ")
+            at = text.find(f"[{video.group(2)}]", at) if at >= 0 and video.group(2) else at
+        else:
+            at = text.find(f"[{start.strip()}]")
+        if at < 0:
+            return f"{stem} has no mark {start!r}. Marks look like 'p. 12', 'slide 3', '4:05' or 'video 012, 1:00'."
+    piece = text[at:at + max(1000, min(int(max_chars), 60000))]
+    left = len(text) - at - len(piece)
+    more = f"\n\n[{left} more characters. Continue from the last mark above.]" if left > 0 else ""
+    return f"Original: {file}\n\n{piece}{more}"
+
+
 mcp = FastMCP("akira")
 
 
 @mcp.tool()
-def search_akira(query: str, k: int = 8) -> str:
-    """Search the Akira knowledge vault (concepts, entities, sources, topics).
-    Returns ranked passages with page paths. ALWAYS cite the returned paths in
-    parentheses when using this material. Results marked STUB are weak evidence."""
-    return _search_akira(query, k)
+def search_akira(query: str, query_es: str = "", source: str = "", k: int = 6) -> str:
+    """Search the user's knowledge vault: notes on concepts, people, sources, topics and the user's own projects, plus exact
+    passages of the original books, papers, slides and videos with their page or minute.
+    query: a full question or phrase, better in English (Spanish works too); one word finds that exact word.
+    query_es: the same in Spanish, because many originals are in Spanish. source: a source's stem, to search only inside that document.
+    Cite the page path, or the stem with its page or minute."""
+    return _search_akira(query, query_es, source, k)
 
 
 @mcp.tool()
@@ -123,11 +149,16 @@ def what_links_here(stem: str) -> str:
 
 
 @mcp.tool()
+def read_original(stem: str, start: str = "", max_chars: int = 20000) -> str:
+    """Read the original document behind a source page, from a mark given by search_akira: 'p. 12', 'slide 3', '4:05'
+    or 'video 012, 1:00' (empty = the beginning). Use it to see a passage in context or to read a chapter."""
+    return _read_original(stem, start, max_chars)
+
+
+@mcp.tool()
 def save_query(question: str, answer_summary: str, related_stems: list[str] | str) -> str:
-    """AFTER answering a question about the Akira vault, call this once to save
-    the question + a 2-4 sentence answer digest as a query page. related_stems =
-    the page stems your answer actually drew on. Skip if the user says not to
-    save, or for trivial lookups."""
+    """Save a question and its answer as a page of the vault. ONLY when the user asks to keep it.
+    answer_summary: 2-4 sentences. related_stems: the pages the answer drew on."""
     return _save_query(question, answer_summary, related_stems)
 
 

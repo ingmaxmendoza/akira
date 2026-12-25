@@ -18,7 +18,7 @@ You are given one topic stem, e.g. `sierra-picachos`. Read:
 - `akira/topics/{topic}.md` — the synthesis paragraph and the `## Sources`
   section (its member source pages).
 - Each wikilinked source under `## Sources` — which geography its argument
-  actually depends on, from the Key ideas and summary.
+  actually depends on, from the lead and Summary.
 - `akira/templates/place.md` — the exact frontmatter/section shape.
 - `akira/entities/places/` — skim existing stems so you don't duplicate
   one that already exists.
@@ -47,11 +47,10 @@ outcome — say so and stop, don't force one.
 
 Follow `akira/templates/place.md` exactly: `type: entity/place`, filed
 under `entities/places/`, stem `place-name` (kebab-case, e.g.
-`barrio-antiguo`). Body: `# Place Name`, a lead paragraph saying what/where
-it is and why the vault tracks it, then `## Key facts`
-(geographic/administrative facts plus what specifically happens here that
-the sources document), then `## Connections` (the sources about it, the
-topics it feeds, organizations based or operating there).
+`barrio-antiguo`). Follow `MD/STYLE-GUIDE.md` for structure and writing:
+the lead says what and where it is, then `## Geography` and sections named
+after what the sources document there, then `## See also` and
+`## References`.
 
 ## 4. Quality bar
 

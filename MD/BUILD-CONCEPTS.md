@@ -16,8 +16,8 @@ You are given one topic stem, e.g. `posthumanism`. Read:
 
 - `akira/topics/{topic}.md` - the synthesis paragraph and the `## Sources`
   section (its member source pages).
-- Each wikilinked source under `## Sources` - specifically the Key ideas
-  and summary, not the whole document again.
+- Each wikilinked source under `## Sources` - specifically the lead
+  and Summary, not the whole document again.
 - `akira/templates/concept.md` - the exact frontmatter/section shape.
 - `akira/concepts/` - skim existing concept stems so you don't duplicate one
   that already exists (e.g. don't recreate `hyperreality` if it's there).
@@ -40,7 +40,7 @@ source?" If yes, it's a concept. Examples of a real concept vs. not:
 - Topic `innovation-design` -> concept `blue-ocean-strategy` (already
   exists - skip it), maybe `value-innovation` if it's developed distinctly
   enough to deserve its own page rather than being folded into
-  `blue-ocean-strategy`'s Key ideas.
+  `blue-ocean-strategy`'s Overview.
 
 **1-3 concept pages per topic session, not a quota.** A topic whose sources
 are all empirical/descriptive (a datasheet cluster, an exhibition-guide
@@ -65,19 +65,18 @@ status: stub        # omit entirely once the page is genuinely complete
 ---
 ```
 
-Body: `# Title`, then a lead paragraph naming who developed the idea and in
-which source (wikilinked), then `## Key ideas` (the core claims, precise,
-in your own words - see the `hyperreality` example in `AKIRA-V3.md` §3.3),
-then `## Connections` (real links to sources/topics/other concepts this one
-grounds, extends, or contradicts - `challenges`/`challenged-by` go on both
-pages, same session, per `AKIRA-V3.md` §3.3).
+Body: follow `MD/STYLE-GUIDE.md` for structure and writing, and
+the page in `AKIRA-V3.md` §3.3 as the example. Definition first, then
+sections named after their content, then `## See also` and `## References`.
+`challenges`/`challenged-by` go on both pages, same session, per
+`AKIRA-V3.md` §3.3.
 
 Stem: kebab-case, English unless culturally untranslatable (same rule as
 topics/sources, `AKIRA-V3.md` §3.2).
 
 ## 4. Quality bar
 
-- Every claim in Key ideas traces to something the source pages actually
+- Every claim has a note and traces to something the source pages actually
   say - do not invent theory beyond what's in the vault's source material.
 - `related:` must point at real existing pages (sources, topics, other
   concepts) - check the stem exists before linking it.

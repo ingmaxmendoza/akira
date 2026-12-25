@@ -1,5 +1,7 @@
 # Work Order: MARCO 2026 Exhibition and Piece Pages
 
+**TEMPLATE NOTE: the exhibitions below are a worked example. Replace the table and the names with your own.**
+
 **Goal: promote the 7 MARCO 2026 exhibitions currently tracked only at the
 source level into `entity/exhibition` pages, and create a `concept` (piece
 variant) page for every named artwork in them with real descriptive content.
@@ -23,8 +25,7 @@ Written 2026-07-17.
 | En el hilo de la noche, la trama del mundo | `marco-en-el-hilo-de-la-noche` | Lucía Vidales, Amor Muñoz, Daniel Guzmán (group show) | `museo-marco` |
 
 Out of scope: the institutional/education sources (`marco-arquitectura-e-historia`,
-`marco-guia-arquitectonica`, `marco-percibir-muse`) and the FEMSA collection
-sources — these aren't exhibitions.
+`marco-guia-arquitectonica`, `marco-percibir-muse`) — these aren't exhibitions.
 
 ## 1. Reading order per exhibition
 
@@ -33,11 +34,11 @@ For each row above, **read both** the source page(s) already in `sources/`
 `path\to\zotero-inbox\museo-marco-2026-tec\...`) before writing anything —
 the source.md summarizes and selects; the PDF has the full per-work catalogue
 text the piece pages need (medium, year, dimensions, room placement, wall
-text) that didn't make it into the source page's Key ideas bullets.
+text) that didn't make it into the source page's Summary bullets.
 
 Convergencias/Divergencias's guide is explicitly a student-made document
 (not official museum text, no exhibition dates given) — note that in the
-exhibition page's Key facts rather than treating it as equivalent-authority
+exhibition page's Background rather than treating it as equivalent-authority
 to the others.
 
 ## 2. Per-exhibition steps
@@ -50,8 +51,8 @@ to the others.
    stub per artist only if each has real individual bio content, not just a
    name).
 2. **Exhibition page.** `entities/exhibitions/{slug}-2026.md` from
-   `templates/exhibition.md`. Curator, dates, venue, thematic axes go in Key
-   facts (leave blank/omit rather than guessing what the source doesn't
+   `templates/exhibition.md`. Curator, dates, venue, thematic axes go in the
+   lead, Background and Themes (`MD/STYLE-GUIDE.md`; leave blank/omit rather than guessing what the source doesn't
    state — Maldonado's guide states no dates, don't invent them). Link
    `related:` to the source(s), the artist(s), and the topic.
 3. **Piece pages.** One `concepts/{piece-slug}-{artist-slug}.md` per named
@@ -71,7 +72,7 @@ to the others.
 5. **Cross-check companions.** Margolles has two sources covering overlapping
    works (`como-salimos` per-work entries vs `material-de-estudio`'s
    thematic essay) — merge into one piece page per work rather than
-   duplicating; cite both sources in Connections where both discuss a piece.
+   duplicating; cite both sources in References where both discuss a piece.
 
 ## 3. Quality bar
 
@@ -79,7 +80,7 @@ to the others.
   checklist (e.g. Maldonado's ~25 background artists) doesn't get a page.
   "No page" is a valid outcome; don't pad.
 - Don't invent dates, dimensions, or curator names the source doesn't state.
-- `related:`/Connections links must point at real pages (existing or
+- `related:`/See also links must point at real pages (existing or
   created this pass) — no dangling links to invented stems.
 - Follow existing tag registry (`settings/core/tags.md`) only; no new tags
   without registry-first addition (AKIRA-V3.md §4).

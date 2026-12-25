@@ -18,7 +18,7 @@ You are given one topic stem, e.g. `coleccion-femsa`. Read:
 - `akira/topics/{topic}.md` — the synthesis paragraph and the `## Sources`
   section (its member source pages).
 - Each wikilinked source under `## Sources` — which organizations it
-  documents, from the Key ideas and summary.
+  documents, from the lead and Summary.
 - `akira/templates/organization.md` — the exact frontmatter/section shape.
 - `akira/entities/organizations/` — skim existing stems so you don't
   duplicate one that already exists.
@@ -48,11 +48,9 @@ legitimate outcome — say so and stop, don't force one.
 
 Follow `akira/templates/organization.md` exactly: `type:
 entity/organization`, filed under `entities/organizations/`, stem
-`org-name` (kebab-case, e.g. `museo-jumex`). Body: `# Organization Name`,
-a lead paragraph saying what it is, where, and why the vault tracks it,
-then `## Key facts` (founding/history facts relevant to the vault), then
-`## Connections` (the sources documenting it, the topics its work feeds,
-key people — founders, curators).
+`org-name` (kebab-case, e.g. `museo-jumex`). Follow `MD/STYLE-GUIDE.md` for structure and writing:
+the lead says what it is and where, then `## History` and `## Activity`,
+then `## See also` and `## References`.
 
 ## 4. Quality bar
 

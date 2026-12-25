@@ -1,5 +1,8 @@
-# personal vault content — the template ships structure + tooling, not notes
-akira/
+# personal vault content — the template ships the empty folders and the page templates, not notes
+akira/**
+!akira/**/
+!akira/**/.gitkeep
+!akira/templates/*.md
 
 __pycache__/
 
@@ -8,6 +11,7 @@ logs/
 rag_store/
 .claims/
 STOP
+STOP_LOCAL
 scratch_*.pkl
 scratch_*.npy
 
@@ -15,12 +19,18 @@ scratch_*.npy
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
 
-# personal session logs (append-only, not part of the template)
+# your library, ledger, logs, worklists and retired pages
+settings/My Library.json
+settings/core/zotero-bridge.md
+settings/log/
+settings/pending/
+settings/archive/
+
+# session logs and your list of candidate topics (not part of the template)
 MD/FILL-LOG.md
 MD/CONCEPT-LOG.md
 MD/EXHIBITION-LOG.md
 MD/ENTITY-LOG.md
-
-# superseded / personal
+MD/TOPIC-LOG.md
 MD/topics.md
 MD/color-schemes.md

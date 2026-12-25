@@ -3,9 +3,10 @@
 **For a fresh Claude session (or a script). Goal: assign every filled source
 page a `topics:` value from the existing candidate registry, interlink
 sources that share a topic or are semantically close, and create a topic
-page per cluster that has enough members. Read `topics.md` first — it is
-the candidate-topic authority (grouped by cluster, ~90 candidates already
-named and described). This file tells you the process.**
+page per cluster that has enough members. Read `topics.md` first, next to
+this file: the list of candidate topics, one line each (`- topic-stem:
+description`). If it does not exist, write it first from the Zotero
+collections and show it to the user. This file tells you the process.**
 
 Written 2026-07-13. Vault root: `C:\path\to\Akira`.
 
@@ -13,42 +14,33 @@ Written 2026-07-13. Vault root: `C:\path\to\Akira`.
 
 ## 0. Prerequisite
 
-`grep -rl "TODO" source-drafts sources-zotero` must be empty (or close to
-it) before this is worth running — topic assignment needs the real summary
-and Key ideas, not the `TODO` placeholder. If pages are still mid-fill,
-finish `FILL-SOURCES.md` first, or run this only over the folders that are
+`grep -rl "TODO" akira/sources` must be empty (or close to
+it) before this is worth running — topic assignment needs the real lead
+and Summary, not the `TODO` placeholder. If pages are still mid-fill,
+finish `FILL-SOURCES.md` first, or run this only over the pages that are
 already done.
 
 ## 1. Tools to reuse (don't rebuild them)
 
-- **`lm.py`** (repo root) — the calling pattern for one-shot LM Studio chat:
+- **`scripts/lm.py`** — the calling pattern for one-shot LM Studio chat:
   `pick_model()` (auto-picks the first loaded non-embedding model) and
   `ask(prompt, system=None)` (POSTs `/v1/chat/completions`). Reuse this
   shape for topic classification calls.
-- **`scripts/rag_utils.py`** — reuse directly, no `settings/core/rag.toml`
-  needed for this task:
+- **`scripts/rag_utils.py`** — reuse directly:
   - `parse_frontmatter(text)` → `(meta_dict, body)`.
-  - `embed_texts(texts, cfg, prefix)` → normalized `np.ndarray`; build `cfg`
-    inline, e.g. `{"lmstudio": {"base_url": "http://localhost:1234/v1",
-    "embedding_model": "text-embedding-nomic-embed-text-v1.5"}}` (check
-    `curl http://localhost:1234/v1/models` for the exact loaded ID first —
-    it currently also has `jina-embeddings-v5-text-small-retrieval` loaded;
-    pick whichever is running).
+  - `embed_texts(texts, cfg, prefix)` → normalized `np.ndarray`; `cfg` is
+    `load_config()`, which reads `settings/core/rag.toml`.
   - `WIKILINK_RE` — for detecting existing inline links so you don't
-    duplicate a Connection that's already wikilinked.
-- The process below is self-contained for `source-drafts/` +
-  `sources-zotero/` — no other script is involved.
+    duplicate a page that is already linked.
 
 ## 2. Process
 
 1. **Load candidates.** Parse `topics.md` into `{topic_stem: description}`.
-   It has ~90 entries across clusters (Museo MARCO/FEMSA, music movements,
-   engineering, philosophy, urbanism, etc.) — most sources should map onto
-   an existing one. Only propose a new topic if nothing fits (see §4).
+   Most sources should map onto an existing one. Only propose a new topic if nothing fits (see §4).
 
 2. **Build one embedding text per source.** For each finished page in
-   `source-drafts/` and `sources-zotero/`: concatenate `title` + the
-   summary paragraph + the Key ideas bullets. Skip the Quotes/Cited In
+   `akira/sources/`: concatenate `title` + the
+   lead + the Summary bullets. Skip the Quotations/See also
    sections (noise for topic similarity).
 
 3. **Embed sources and topic descriptions together** with
@@ -64,8 +56,8 @@ already done.
    Never invent a topic name that isn't in the registry at this step.
 
 5. **Write `topics:` frontmatter.** Add the chosen topic stem(s) to each
-   source's `topics:` list (max stays sane — 1-2 topics per source, per
-   `relations.md`'s semantic-hierarchy intent, not a tag dump).
+   source's `topics:` list (max stays sane — 1-2 topics per source, this is
+   the hierarchy of the vault, not a tag dump).
 
 6. **Interconnect sources.** Within each topic cluster, compute pairwise
    cosine similarity between member sources' embeddings. For pairs above a
@@ -75,14 +67,14 @@ already done.
    traversable instead of just topic-tagged.
 
 7. **Create topic pages.** For every topic with >=2 assigned sources and no
-   existing page in `topics/` (create the folder if absent), write a page:
+   existing page in `akira/topics/`, write a page:
    frontmatter (`type: topic`, `title`, `tags` — 3-10, from
    `settings/core/tags.md` only, inherited from the dominant tags across
    members rather than re-derived from scratch) + a synthesis paragraph
    (written by you/the model from the member sources' summaries — not just
    a list) + a `## Sources` section wikilinking every member. Follow the
-   concept-page shape in `AKIRA-V3.md` §3.3 for the frontmatter/section
-   pattern. A new tag may only be proposed (registry-first, same session)
+   `akira/templates/topic.md` and `MD/STYLE-GUIDE.md` for the shape and the
+   writing. A new tag may only be proposed (registry-first, same session)
    if it will genuinely apply to 3+ pages — see `settings/core/tags.md`'s
    rule 3.
 

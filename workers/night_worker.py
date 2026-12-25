@@ -1,4 +1,4 @@
-"""Night worker: launches Claude Code sessions in path/to/Akira one after
+"""Night worker: launches Claude Code sessions in the Akira repo one after
 another so vault work continues unattended.
 
 Two phases, run in order: (1) fill source pages that still have TODO, (2)
@@ -16,8 +16,8 @@ reactively: when a session's output contains the exact "hit your session
 limit" message, the reset time is parsed out of it and the worker sleeps
 until then instead of stopping for good - see wait_for_reset().
 
-The user has explicitly authorized --dangerously-skip-permissions for these
-sessions (all approval gates off). Stop the loop with Ctrl+C or by creating
+These sessions run with --dangerously-skip-permissions (all approval gates
+off): only use it on a machine and a repo you fully trust. Stop the loop with Ctrl+C or by creating
 a file named STOP next to this script (checked between sessions and during
 any rate-limit wait).
 """
@@ -33,7 +33,7 @@ LOG = LOGS / "night_worker.log"
 PAUSE_BETWEEN_SESSIONS = 30  # seconds
 SESSION_TIMEOUT = 20 * 60  # seconds; a hung session gets killed, not left open
 MAX_SESSIONS = int(sys.argv[1]) if len(sys.argv) > 1 else 50
-ROOTS = ["source-drafts", "sources-zotero"]
+ROOTS = ["akira/sources"]  # zotero_sync.py writes the new stubs here
 TOPICS_DIR = AKIRA / "akira" / "topics"
 CONCEPT_LOG = AKIRA / "MD" / "CONCEPT-LOG.md"
 RATE_LIMIT_WAIT_FALLBACK = 30 * 60  # seconds; used if the reset time can't be parsed
@@ -44,6 +44,9 @@ SOURCE_PROMPT_TMPL = (
     "Read MD/FILL-SOURCES.md first and follow it exactly - it defines the text "
     "extraction order, the quality bar, and the boundaries. "
     "Your ONLY task this session is to completely fill this ONE page: {page} "
+    "If the source PDF is too big for the Read tool (books, course decks), split it "
+    "first: python scripts/split_pdf.py \"path\\to\\big.pdf\" writes _partNN-of-MM.pdf "
+    "chunks next to it and prints each chunk's page range - Read those one at a time. "
     "Do not touch any other page. When done, stop."
 )
 

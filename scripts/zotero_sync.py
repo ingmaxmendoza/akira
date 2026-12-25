@@ -2,7 +2,8 @@
 
 Reads a Better BibTeX JSON export (has citation keys, item keys, and PDF
 attachment paths — plain CSL JSON has none of those), skips items already in
-settings/core/zotero-bridge.md, and for each new item:
+settings/core/zotero-bridge.md or whose Zotero key is on a page (also an archived
+one), and for each new item:
   - writes a stub to <vault>/sources/{author-year-slug}.md
   - appends a row to the bridge ledger
   - appends a line to settings/log/ingest.md
@@ -10,6 +11,7 @@ settings/core/zotero-bridge.md, and for each new item:
 Dry-run by default; --live to write.
 Usage:
     python scripts/zotero_sync.py                       # export path from rag.toml [zotero]
+    python scripts/zotero_sync.py --collection "design" --live   # one Zotero collection
     python scripts/zotero_sync.py --export path.json --live
     python scripts/zotero_sync.py --self-test
 """
@@ -45,11 +47,39 @@ def ledger_citekeys(bridge_path: Path) -> set[str]:
     return keys
 
 
+def page_keys(root: Path, vault: Path) -> set[str]:
+    """Zotero keys in the frontmatter of source pages, archived ones included: some have no citekey yet."""
+    keys = set()
+    for page in [*(vault / "sources").glob("*.md"), *(root / "settings/archive/source").glob("*.md")]:
+        head = page.read_text(encoding="utf-8").split("\n---", 1)[0]
+        for line in re.findall(r"^(?:zotero-key|attachment|pdf):(.*)$", head, re.M):
+            keys.update(re.findall(r"\b[A-Z0-9]{8}\b", line))
+    return keys
+
+
+def is_known(item: dict, citekeys: set[str], keys: set[str]) -> bool:
+    own = {item.get("itemKey")} | {Path(a.get("path", "")).parent.name for a in item.get("attachments", [])}
+    return item.get("citationKey") in citekeys or bool(own & keys)
+
+
+def main_creators(item: dict) -> list[dict]:
+    """The authors; without them the editors, or whoever comes first (presenter, programmer, director)."""
+    people = item.get("creators", [])
+    for kind in (None, "author", "editor", people[0].get("creatorType") if people else ""):
+        found = [c for c in people if c.get("creatorType") == kind]
+        if found:
+            return found
+    return []
+
+
+def site(item: dict) -> str:
+    return item.get("publicationTitle") or item.get("publisher") or ""
+
+
 def first_author(item: dict) -> str:
-    for c in item.get("creators", []):
-        if c.get("creatorType") in (None, "author", "editor"):
-            return c.get("lastName") or c.get("name") or ""
-    return ""
+    for c in main_creators(item):
+        return c.get("lastName") or c.get("name") or ""
+    return site(item).split(",")[0]  # "Wikipedia, la enciclopedia libre" -> wikipedia-2026-...
 
 
 def item_year(item: dict) -> str:
@@ -60,82 +90,102 @@ def item_year(item: dict) -> str:
 def make_stem(item: dict) -> str:
     author = U.slugify(first_author(item)) or "anon"
     title_slug = "-".join(U.slugify(item.get("title", "untitled")).split("-")[:4])
-    return f"{author}-{item_year(item)}-{title_slug}".strip("-")
+    year = item_year(item).replace(".", "")  # vault convention: -nd- not -n.d.-
+    return f"{author}-{year}-{title_slug}".strip("-")
 
 
 def find_pdf(item: dict) -> tuple[str, str]:
-    """Return (pdf_path, storage_key). Empty strings when the item has no PDF."""
-    for att in item.get("attachments", []):
-        p = att.get("path", "")
-        if p.lower().endswith(".pdf"):
-            # ponytail: storage key = the PDF's parent folder name when it lives
-            # in Zotero storage; falls back to the item key otherwise.
-            parent = Path(p).parent.name
-            key = parent if re.fullmatch(r"[A-Z0-9]{8}", parent) else item.get("itemKey", "")
-            return p, key
-    return "", item.get("itemKey", "")
+    """Return (pdf_path, storage_key). pdf_path is only set for a .pdf
+    attachment. storage_key is the ATTACHMENT's own storage-folder name
+    (bug fix: this used to fall back to the item key for non-PDF attachments
+    like .html snapshots — item key != storage key, so that key pointed at
+    a storage/ folder that doesn't exist). Falls back to the item key only
+    when there's no attachment with a real storage folder at all."""
+    atts = item.get("attachments", [])
+    pdf_path = next((a.get("path", "") for a in atts if a.get("path", "").lower().endswith(".pdf")), "")
+    for p in ([pdf_path] if pdf_path else []) + [a.get("path", "") for a in atts]:
+        if not p:
+            continue
+        parent = Path(p).parent.name
+        if re.fullmatch(r"[A-Z0-9]{8}", parent):
+            return pdf_path, parent
+    return pdf_path, item.get("itemKey", "")
 
 
 def apa7(item: dict) -> str:
     # ponytail: minimal APA7 — authors (Family, I.), (year), title, container/publisher.
     # Upgrade path: citeproc-py if edge cases (editors, editions, DOIs) start to matter.
     names = []
-    for c in item.get("creators", []):
-        if c.get("creatorType") not in (None, "author"):
-            continue
+    for c in main_creators(item):
         if c.get("name"):
             names.append(c["name"])
         elif c.get("lastName"):
             initials = " ".join(f"{p[0]}." for p in (c.get("firstName") or "").split() if p)
             names.append(f"{c['lastName']}, {initials}".rstrip(", "))
-    authors = ", ".join(names[:-1]) + (", & " if len(names) > 1 else "") + names[-1] if names else "Anon"
-    tail = item.get("publicationTitle") or item.get("publisher") or ""
+    authors = ", ".join(names[:-1]) + (", & " if len(names) > 1 else "") + names[-1] if names else site(item) + "." * bool(site(item)) or "Anon"
+    tail = site(item) if names else ""
     apa = f"{authors} ({item_year(item)}). {item.get('title', 'Untitled')}."
     return f"{apa} {tail}." if tail else apa
 
 
 def build_stub(item: dict, stem: str) -> str:
+    """Same fields as templates/source.md, plus status: stub."""
     pdf, zkey = find_pdf(item)
+    file = pdf or next((a["path"] for a in item.get("attachments", []) if zkey in a.get("path", "")), "")
     citekey = item.get("citationKey", "")
+    text = lambda s: json.dumps(s, ensure_ascii=False)
     fm = [
-        f"title: {json.dumps(item.get('title', 'Untitled'))}",
+        f"title: {text(item.get('title', 'Untitled'))}",
         "type: source",
+        "source-type:",
         "tags: []",
+        "topics: []",
         "related: []",
+        "challenges: []",
+        "challenged-by: []",
+        "lang:",
         "status: stub",
         f"zotero-key: {zkey}",
         f"citekey: {citekey}",
-        f"pdf: {json.dumps(pdf) if pdf else '\"\"'}",
-        f"apa7: {json.dumps(apa7(item))}",
+        f"attachment: '{file}'" if file else "attachment:",
+        f"apa7: {text(apa7(item))}",
         f"zotero-uri: zotero://select/items/@{citekey}",
+        f"url: {item.get('url', '')}".rstrip(),
+        "accessed:",
     ]
     return ("---\n" + "\n".join(fm) + "\n---\n\n"
             f"# {item.get('title', 'Untitled')}\n\n"
-            "## Summary\n\n*Stub — summary pending.*\n")
+            "## Summary\n\n- TODO\n\n## Quotations\n\n- TODO\n\n## See also\n\n- TODO\n")   # TODO: what the workers look for
 
 
-def sync(export_path: Path, live: bool) -> int:
+def sync(export_path: Path, live: bool, collection: str = "") -> int:
     root = U.repo_root()
     cfg = U.load_config(root)
     vault = U.resolve_vault_path(cfg)
     sources = vault / "sources"
     bridge = root / BRIDGE_REL
     log = root / INGEST_LOG_REL
-    known = ledger_citekeys(bridge)
+    known, keys = ledger_citekeys(bridge), page_keys(root, vault)
     today = date.today().isoformat()
+    taken = {p.stem for p in sources.glob("*.md")}
+    if live:
+        log.parent.mkdir(parents=True, exist_ok=True)
     new = 0
     for item in load_export(export_path):
         citekey = item.get("citationKey")
-        if not citekey or citekey in known:
+        if not citekey or is_known(item, known, keys):
+            continue
+        if collection and collection not in item.get("collections", []):
             continue
         stem = make_stem(item)
-        if (sources / f"{stem}.md").exists():
-            print(f"SKIP {citekey}: sources/{stem}.md already exists (not in ledger — reconcile)")
+        if stem in taken:
+            print(f"SKIP {citekey}: sources/{stem}.md already exists (the item is twice in Zotero, or add it to the ledger)")
             continue
+        taken.add(stem)
         new += 1
-        print(f"{'WRITE' if live else 'WOULD WRITE'} sources/{stem}.md  ({citekey})")
+        print(f"{'WRITE' if live else 'WOULD WRITE'} sources/{stem}.md  ({citekey}) {item.get('collections') or ''}")
         if live:
-            (sources / f"{stem}.md").write_text(build_stub(item, stem), encoding="utf-8")
+            (sources / f"{stem}.md").write_text(build_stub(item, stem), encoding="utf-8", newline="\n")
             with open(bridge, "a", encoding="utf-8") as f:
                 f.write(f"| {citekey} | {stem} | {today} |\n")
             with open(log, "a", encoding="utf-8") as f:
@@ -156,13 +206,25 @@ def self_test():
     assert apa7(item) == "Baudrillard, J. (1981). Simulacra and Simulation. Galilée."
     stub = build_stub(item, make_stem(item))
     assert "zotero-key: AB12CD34" in stub and "status: stub" in stub
+    assert "Galilée" in stub and "attachment: 'C:" in stub and "TODO" in stub
     assert ledger_citekeys(Path("nonexistent")) == set()
+    slides = {"itemKey": "P1P1P1P1", "title": "El análisis del árbol de funciones", "date": "2026", "attachments": [],
+              "creators": [{"creatorType": "presenter", "lastName": "Peña", "firstName": "Ana"}]}
+    assert make_stem(slides) == "pena-2026-el-analisis-del-arbol"
+    assert apa7(slides).startswith("Peña, A. (2026)")
+    web = {"itemKey": "W1W1W1W1", "title": "Fuzz Face", "date": "2026", "creators": [], "attachments": [],
+           "publicationTitle": "Wikipedia, la enciclopedia libre"}
+    assert make_stem(web) == "wikipedia-2026-fuzz-face"
+    assert apa7(web) == "Wikipedia, la enciclopedia libre. (2026). Fuzz Face."
+    assert is_known(item, {"baudrillard1981simulacra"}, set()) and is_known(item, set(), {"AB12CD34"})
+    assert is_known(slides, set(), {"P1P1P1P1"}) and not is_known(web, {"other"}, {"AB12CD34"})
     print("self-test OK")
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--export", type=Path, help="Better BibTeX JSON export (default: rag.toml [zotero] export_path)")
+    ap.add_argument("--collection", default="", help="only the items of this Zotero collection")
     ap.add_argument("--live", action="store_true", help="write stubs, ledger, and log (default: dry run)")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
@@ -172,4 +234,4 @@ if __name__ == "__main__":
     export = args.export or Path(U.load_config().get("zotero", {}).get("export_path", ""))
     if not export or not export.is_file():
         sys.exit("No export file: pass --export or set [zotero] export_path in settings/core/rag.toml")
-    sync(export, args.live)
+    sync(export, args.live, args.collection)

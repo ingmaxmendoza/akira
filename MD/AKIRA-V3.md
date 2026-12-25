@@ -16,11 +16,12 @@ Akira is a **personal knowledge wiki**: a plain-markdown vault curated by the Us
 
 **Language policy:** vault and tooling are English-only. Spanish appears only in culturally-untranslatable stems (`corrido-tumbado`), pages marked `lang: es`, and direct quotations inside "".
 
-Three principles govern everything in V3:
+Four principles govern everything in V3:
 
 1. **Script-first** — anything mechanical (scanning, matching, linking, indexing, auditing) is done by a script in `scripts/`. AI is used only where judgment is irreducible: writing prose, deciding merges, evaluating scope. If a needed operation has no script, write one and keep it.
 2. **Zotero-only sourcing** — Zotero is the **sole method of source collection and the only place sources are ingested from**. See §5. There is no other inbox for source material.
-3. **The RAG store is a first-class citizen** — the vault is queryable locally (vector + lexical + graph retrieval) via LM Studio, and the index is rebuilt as part of normal maintenance. See §6.
+3. **The RAG store is a first-class citizen** — the vault is queryable locally (by meaning and by exact word) via LM Studio, and the index is rebuilt as part of normal maintenance. See §6.
+4. **One page format** — every information page follows `STYLE-GUIDE.md`, and `audit_page_quality.py` checks it. See §3.4.
 
 ---
 
@@ -32,14 +33,13 @@ The git repo root and the vault are **separate levels**: Obsidian opens the inne
 Akira/                      ← git repo root
 ├── MD/                        ← all top-level docs, incl. this file
 │   ├── AKIRA-V3.md               ← this file (canonical doc)
+│   ├── STYLE-GUIDE.md            ← how every page is built and written
 │   ├── SOURCES.md                ← sourcing spec (§5 supersedes AKIRA-V3.md where they differ)
-│   ├── FILL-SOURCES.md           ← the source-filling work order (98% complete as of 2026-07-14)
+│   ├── FILL-SOURCES.md           ← the source-filling work order
 │   ├── FILL-LOG.md               ← append-only log of fill sessions
-│   ├── BUILD-TOPICS.md           ← the topic-building work order (superseded by the folder-derived
-│   │                                promotion approach - kept as historical process notes)
-│   └── topics.md                 ← SUPERSEDED, kept for reference only. Do NOT use as the topic
-│                                    authority (§4.1) - topics are derived from source folder
-│                                    structure during promotion, not from this file.
+│   ├── BUILD-*.md                ← work orders: topics, concepts, people, organizations, places, exhibitions
+│   ├── LOCAL-PIPELINE.md         ← how the local model fills pages, and its checks
+│   └── topics.md                 ← your list of candidate topics (you write it; gitignored)
 ├── akira/                     ← THE VAULT (open this folder in Obsidian)
 │   ├── concepts/              ← abstract ideas, theories, frameworks
 │   ├── entities/
@@ -49,18 +49,18 @@ Akira/                      ← git repo root
 │   │   └── places/            ← venues, cities, regions
 │   ├── sources/               ← one page per promoted source (flat, no subfolders)
 │   ├── topics/                ← broad thematic clusters, one per source-folder cluster (§4.1)
+│   ├── projects/               ← vault owner's own projects/portfolio (§3.1) — not Zotero-sourced
 │   ├── notes/                 ← personal notes (class, meeting, reflection, research,
 │   │                            brainstorm, idea) — stem YYYY-MM-DD-slug
 │   ├── queries/               ← RAG answer digests written by the MCP save_query tool
-│   │                            (the ONLY machine-written content folder) [NOT YET BUILT: no
-│   │                            akira_mcp.py session has run against this vault yet]
+│   │                            (the ONLY machine-written content folder) 
 │   ├── templates/             ← one template per category: source, topic, concept, person,
 │   │                            organization, place, exhibition, piece (concept-schema
-│   │                            variant), query, note-{brainstorm,class,idea,
+│   │                            variant), project, query, note-{brainstorm,class,idea,
 │   │                            meeting,reflection,research}
 │   ├── indexes/               ← GENERATED — scripts own this folder, never hand-edit
-│   │   └── missing-pages.md   ← dead-wikilink tracker (find_missing_pages.py); by-tag/
-│   │                            by-category/by-topic/master.md are NOT YET BUILT
+│   │   ├── index.md           ← every page by category (build_index.py)
+│   │   └── missing-pages.md   ← dead-wikilink tracker (find_missing_pages.py)
 │   └── .obsidian/
 ├── workers/                   ← unattended fill-orchestration (not part of the original design;
 │   │                            built to get the 198-source fill work order done)
@@ -72,17 +72,19 @@ Akira/                      ← git repo root
 │   └── worker_common.py          ← shared claim/release file-lock (.claims/) so both workers can
 │                                    run simultaneously without redoing each other's pages
 ├── settings/
-│   └── core/
-│       ├── rag.toml           ← vault paths, LM Studio endpoint, chunking/retrieval params
-│       └── tags.md            ← the tag registry (§4) - built 2026-07-17
-│                                 (relations.md, zotero-bridge.md, dup-whitelist.md, pending/,
-│                                 log/, archive/ are all still [NOT YET BUILT])
+│   ├── core/
+│   │   ├── rag.toml           ← vault paths, LM Studio endpoint, chunking params
+│   │   ├── tags.md            ← the tag registry (§4)
+│   │   └── zotero-bridge.md   ← dedup ledger, written by zotero_sync.py, gitignored
+│   │                            (relations.md and dup-whitelist.md are still [NOT YET BUILT])
+│   ├── log/                   ← ingest.md and ops.md, append-only, gitignored
+│   ├── pending/               ← worklists for review, gitignored
+│   └── archive/               ← retired pages, gitignored
 ├── rag_store/
 │   └── akira.sqlite           ← RAG index (pages, edges, chunks) — regenerable, gitignored
 ├── logs/                      ← night_worker.log, local_night_worker.log, per-session out logs
 ├── .claims/                   ← worker_common's page-lock files (transient, empty when idle)
-├── scripts/                   ← Python maintenance layer (§7)
-└── lm.py                      ← one-shot LM Studio prompt offload helper
+└── scripts/                   ← Python maintenance layer (§7)
 ```
 
 There is deliberately nothing else beyond `workers/`: no manager app, no server, no file inbox.
@@ -105,8 +107,18 @@ Every page belongs to **exactly one category**, filed by the TYPE of thing, not 
 | entity/exhibition | `entities/exhibitions/` | `{slug}-{year}` | `teresa-margolles-como-salimos-2026` |
 | source | `sources/` | `author-year-slug` (from Zotero citekey) | `baudrillard-1981-simulacra` |
 | topic | `topics/` | `topic-slug` | `posthumanism-and-technology` |
+| project | `projects/` | `kebab-case` | `guitar-pedal` |
 | note | `notes/` | `YYYY-MM-DD-slug` | `2026-07-08-marco-visit` |
 | query | `queries/` | `YYYY-MM-DD-slug` | machine-written only |
+
+**Projects are a deliberate exception to Zotero-only sourcing (§5).** A project page is the vault owner's own portfolio entry: something they built, not a source they read. It is written from the project's own files and measurements, so it has no `zotero-key`; governance invariant 5 (§8.5) is only about the `source` category. Frontmatter adds optional `dates`, `role`, `repo` fields (see `templates/project.md`); `related:` should always include the owner's own `entity/person` page.
+
+**Subpages of a project** (since 2026-12-24): a project with several aspects keeps a short main page in
+`projects/<project>.md` and one page per aspect in `projects/<project>/<prefix>-<aspect>.md`, with the same
+frontmatter and required sections, listed under `## Subpages` on the main page. Stems stay unique in the
+whole vault. Engineering projects also have `<prefix>-metrics` (needs, measurable targets, QFD and results) and, once built, `<prefix>-bom` (parts
+list). Small projects keep both as sections of the main page. A target that was not in the project's own
+documents is marked as proposed.
 
 Exhibitions/biennials/campaigns get their **own category**, `entity/exhibition`, filed under `entities/exhibitions/` (not `organizations/` — revised 2026-07-17; originally specified as an organization subtype, split out once the vault started building individual piece pages that needed a clean parent to link to). Tag with `exhibition`/`biennial`/`group-show`/`solo-show`/`institutional` as appropriate.
 
@@ -164,35 +176,42 @@ challenged-by: [eco-1986-travels]
 
 # Hyperreality
 
-A condition in which the simulation of reality becomes more real than
-reality itself, developed by [[jean-baudrillard]] in
-[[baudrillard-1981-simulacra]].
+**Hyperreality** is a concept in sociology and semiotics, developed by
+[[jean-baudrillard|Jean Baudrillard]], for a condition in which...
 
-## Key ideas
+## Origin
 
-- The map precedes the territory ...
+Paragraphs with a note on each claim.[^baudrillard-269]
 
-## Connections
+## See also
 
-- Grounds the reading of [[la-petite-mort-2024]]'s staged mourning ...
+- [[meximalismo|Meximalismo]]: reads visual excess as identity.
+
+## References
+
+[^baudrillard-269]: [[baudrillard-nd-la-sociedad-de-consumo|Baudrillard (1970)]], pp. 269-270.
 ```
 
-Every page follows this shape: frontmatter → `# Title` → `##` sections with inline `[[wikilinks]]`. The `##` sections matter mechanically — they are the RAG chunk boundaries (§6).
+Every page follows this shape: frontmatter → `# Title` → lead → `##` sections → `## See also` → `## References`. The `##` sections matter mechanically: they are the RAG chunk boundaries (§6).
 
 ### 3.4 Page anatomy
 
-- `##` sections structure the body; the RAG chunker splits on them.
-- Bare mentions of existing pages become `[[wikilinks]]`.
-- Source pages carry a script-maintained **"Cited In"** section — never hand-edited.
+**[`STYLE-GUIDE.md`](STYLE-GUIDE.md) is the authority on how a page is built and written** (since 2026-12-25). `audit_page_quality.py` checks it. In short:
+
+- The page explains its subject like an encyclopedia article and never talks about the vault.
+- The first sentence is a definition with the name in bold.
+- `##` headings name their content; the RAG chunker splits on them. `See also` and `References` close the page and are left out of the search index.
+- Each claim has a note (`[^author-page]`) that links to the source page. Source pages write the place in parentheses.
+- "Key ideas", "Key facts", "Connections", "Quotes" and "Cited In" are retired. Backlinks are shown by Obsidian and by `what_links_here`.
 - Stub pages (`status: stub`) are allowed but tracked; the health checker grades them down and the RAG layer penalizes and labels them in results.
 
 ---
 
 ## 4. Tags
 
-`settings/core/tags.md` is the **single authority** — built 2026-07-17 from an earlier vault's registry, adapted to this vault's `type:`/`status:` frontmatter (which made a few old tags redundant) and to what the current 227-page corpus actually needed after a full bulk-tagging pass.
+`settings/core/tags.md` is the **single authority** — the public copy has a short example registry; replace it with your own.
 
-- **7 parent groups**: `art`, `music`, `theory`, `culture`, `geography`, `methodology`, `engineering`, plus a small `exhibition-type` group for the entity-tagging case in §3.1; **66 child tags** as of the 2026-07-17 pass (down from an initial ~70 candidates — a few were dropped for redundancy or for false-matching unrelated vocabulary, see tags.md's own notes). Machine-readable format: `## parent` headings, then `- child: definition` lines — scripts parse it directly.
+- Machine-readable format: `## parent` headings, then `- child: definition` lines — scripts parse it directly.
 - **Rules:**
   1. A tag not in the registry is a violation — no undeclared tags, ever.
   2. **Max 10 tags per page**, minimum 3 where the page's content genuinely supports it (thin pages may honestly carry fewer — never pad to hit the floor).
@@ -201,52 +220,20 @@ Every page follows this shape: frontmatter → `# Title` → `##` sections with 
   5. Tags describe *category, not content* (a page about a corrido is tagged `corrido`, not restated in tags).
   6. Geography tags signal cultural context, not mere location.
   7. A brand-new tag may only be added if it will genuinely apply to 3+ existing pages — propose it, add it to the registry with a definition first, *then* tag the pages, same session (registry-first ordering, same principle as topic naming in §4.1).
-- Adding a tag = editing the registry first (with definition), then tagging pages, then regenerating `indexes/by-tag/`.
+- Adding a tag = editing the registry first (with definition), then tagging pages, then running `rag_index.py --live`.
 - The **tag → topic map** (in `relations.md`) links registry tags to topic pages so `topics:` frontmatter can be assigned/audited by script.
-- **Bulk tagging method**: embed each page's title+intro+key-ideas against every registry tag's definition (LM Studio, same approach as topic assignment in §4.1), then rank by *per-tag z-score* rather than raw cosine similarity — raw cosine alone is nearly flat across a ~70-tag registry (most tags clear a low floor for every page), so z-score corrects for tags that sit in a generically "central" region of embedding space. Dry-run by default; `--live` writes. Even after tuning, expect a modest error rate on thin/edge-case pages (entity stubs, admin notes) — spot-check a sample before trusting a bulk run wholesale, the same way the 2026-07-17 pass needed manual correction on the entity pages and on two tags (`ambient`, `listening-practice`) that turned out to be lexical-collision magnets.
+- **Bulk tagging method**: embed each page's title+intro+key-ideas against every registry tag's definition (LM Studio, same approach as topic assignment in §4.1), then rank by *per-tag z-score* rather than raw cosine similarity — raw cosine alone is nearly flat across a ~70-tag registry (most tags clear a low floor for every page), so z-score corrects for tags that sit in a generically "central" region of embedding space. Dry-run by default; `--live` writes. Even after tuning, expect a modest error rate on thin/edge-case pages (entity stubs, admin notes) — spot-check a sample before trusting a bulk run wholesale.
 
-### 4.1 Topic registry — CORRECTED, differs from the original design
+### 4.1 Topics
 
-**`MD/topics.md` is NOT the topic authority.** The original design (a curated
-candidate-topic registry, edited by hand before any topic page could exist)
-never matched how sources actually arrived: they came in pre-organized by
-Zotero collection / inbox folder (`{cluster-name}-2026-tec/`), and that
-folder structure IS the real topic boundary — reusing it is simpler and more
-accurate than maintaining a parallel abstract list. `MD/topics.md` is kept
-only as a historical snapshot of early candidate-topic brainstorming; treat
-it as dead.
+Topics come from your Zotero collections: one collection is usually one topic. `MD/topics.md` is the list of candidate topics that you keep by hand, one line each (`- topic-stem: description`), and `MD/BUILD-TOPICS.md` uses it.
 
-**The real mechanism**, implemented in the promotion step:
-
-1. `FOLDER_TOPIC` maps each source-drafts/sources-zotero top-level folder to
-   a topic stem (stripping course-code suffixes like `-2026-tec`; merging
-   language variants, e.g. `posthumanismo-2026-tec` → `posthumanism`).
-2. One folder (`museo-marco-2026-tec`) has real per-exhibition subfolders;
-   `topic_for()` special-cases it to use the subfolder (one topic per
-   exhibition) instead of the top-level folder, plus a general `museo-marco`
-   umbrella topic a source can *also* carry alongside its specific exhibition
-   topic (multi-topic membership is normal, not an error).
-3. Two folders (`personal-work-2026-tec`, `reference-misc-2026-tec`) are
-   deliberately **not** mapped — provenance/reference material (a CV, a
-   soldering report, a depression inventory) isn't a real synthesis topic;
-   forcing one manufactures fake coherence. Those sources carry `topics: []`.
-4. A cluster needs **≥2 member sources** to get a topic page
-   (`MIN_TOPIC_SIZE`) — a single source is a source, not a cluster. Below
-   that threshold, `topics:` is cleared rather than forcing a one-member
-   "synthesis."
-5. Topic page synthesis paragraphs are **written by hand (Claude), not by
-   any model** — an earlier version called LM Studio for this and it proved
-   unreliable, silently clobbering good prose with `(LM Studio call failed:
-   timed out)` on every rerun since the script originally regenerated every
-   topic page unconditionally. Current behavior: a new topic gets a `TODO`
-   placeholder page (synthesis written by hand from there); an existing
-   topic's `## Sources` list is refreshed in place on rerun, but its
-   synthesis paragraph is never touched.
-
-New topics found by other means (not tied to a source-drafts folder) still
-follow the tags ordering principle: name it, create the page, then assign
-`topics:` — the promotion mechanism is specific to the fill-work
-pipeline, not the only legal way to add a topic.
+1. Give each collection a topic stem, and join language variants in one (`posthumanismo` → `posthumanism`).
+2. A source can belong to more than one topic. A museum collection, for example, can give one topic per exhibition and a general one.
+3. Personal and reference material is not a topic. Those sources have `topics: []`.
+4. A topic page needs **2 sources or more**. A single source is a source, not a cluster.
+5. The text of a topic page is written by a person or by Claude, not by the local model. An early version used the local model for this, and each rerun could replace good text with an error message.
+6. A new topic follows the same order as a new tag: name it in the list, create the page, then assign `topics:`.
 
 ---
 
@@ -259,16 +246,16 @@ pipeline, not the only legal way to add a topic.
 | Concern | Owner |
 |---|---|
 | PDFs, snapshots, attachments | Zotero storage — **never in the vault or repo** |
-| Bibliographic metadata | Zotero (exported as **Better BibTeX JSON** — it carries citekeys, item keys, and PDF paths; never committed) |
-| Citekeys | Better BibTeX in Zotero |
+| Bibliographic metadata | Zotero (exported to JSON by `zotero_export_from_db.py`, with citekeys, item keys, and file paths; never committed) |
+| Citekeys | Zotero (field `citationKey`; the export makes one for an item without it) |
 | Vault representation | One thin metadata stub per item in `sources/` |
 | Dedup ledger | `settings/core/zotero-bridge.md` — `citekey \| vault-stem \| imported-date`, script-written, prevents double import |
 
 ### 5.2 Ingest flow (the only source workflow)
 
 1. **Collect in Zotero** — save the item via the Zotero connector / manual entry; attach the PDF there; file it in a collection.
-2. **Export** — Better BibTeX JSON export of the library (or collection, ideally as a BBT auto-export) to a gitignored path the scripts read (`[zotero] export_path` in `rag.toml`, or `--export`).
-3. **Sync stubs** — `zotero_sync.py` reads the export and, for each item whose citekey is not in `zotero-bridge.md`: creates the `sources/` stub with full frontmatter (`zotero-key`, `citekey`, `apa7`, `pdf`, `zotero-uri`, `status: stub`), appends the bridge ledger row, and appends to `settings/log/ingest.md`. Dry-run by default; `--live` to write.
+2. **Export** — `python scripts/zotero_export_from_db.py` writes the whole library to a gitignored path the scripts read (`[zotero] export_path` in `rag.toml`, or `--export`). A Better BibTeX JSON export has the same shape and works too.
+3. **Sync stubs** — `zotero_sync.py` reads the export (made by `zotero_export_from_db.py`) and, for each item whose citekey is not in `zotero-bridge.md` and whose Zotero key is on no page (`--collection "name"` limits it to one collection): creates the `sources/` stub with full frontmatter (`zotero-key`, `citekey`, `apa7`, `attachment`, `zotero-uri`, `status: stub`), appends the bridge ledger row, and appends to `settings/log/ingest.md`. Dry-run by default; `--live` to write.
 4. **Connect** — the human/AI-writer links the new stub from at least one existing page (`related:` or inline), adds `challenges`/`challenged-by` pairs if the source critiques something already in the vault, assigns tags and topics.
 5. **Commit** — `ingest(sources): ...`.
 
@@ -278,42 +265,32 @@ Consequences of Zotero-only:
 - There is no PDF-"matching" step: the stub is born with its `pdf:` path from the export.
 - Professor handouts, exhibition catalogs, scanned documents — all enter through Zotero (manual item + attachment), or they are not sources. Material that isn't a source (photos, personal files) simply doesn't enter the repo.
 
-**Known deviation (as of 2026-07-14):** the first 198-page fill batch went
-through a different, ad-hoc pipeline (`MD/FILL-SOURCES.md`): a manual
-`path\to\zotero-inbox\{cluster}\` staging area, split into `source-drafts/`
-(no real Zotero item yet, `zotero-key: PENDING`) and `sources-zotero/` (real
-Zotero items with real keys), filled by `workers/night_worker.py` and
-`workers/local_night_worker.py`, then promoted into `akira/sources/`.
-**Many promoted source pages still carry
-`zotero-key: PENDING`**, which technically violates invariant §8.5. This is
-tracked debt, not resolved: `zotero_sync.py`'s real `zotero.sqlite`-reading
-flow (per §5.2 above) was never actually run against this vault. A future
-session should reconcile the PENDING sources against the real Zotero
-library and backfill real keys.
 
 ---
 
 ## 6. The RAG Layer
 
-The vault is locally queryable through a hybrid retrieval stack served to LM Studio via MCP. Everything runs offline; no cloud calls.
+The vault is locally queryable through a search stack served via MCP to Claude Code, LM Studio or any MCP client. It covers the wiki notes **and the full originals behind the source notes** (since 2026-12-24). The search itself runs offline.
 
 ### 6.1 Components
 
 | Piece | File | Role |
 |---|---|---|
-| Config | `settings/core/rag.toml` | Vault paths (**the** path authority), LM Studio endpoint, embedding + chat model names, nomic task prefixes, chunking and retrieval parameters |
-| Store | `rag_store/akira.sqlite` | Three tables — `pages` (stem, type, status, tags, title), `edges` (typed relations: `related_to`, `challenges`, `challenged_by`, plus wikilinks), `chunks` (text + embedding blob per `##` section, max 1600 chars, 200 overlap) — plus `meta` (embedding dim etc.). Fully regenerable; gitignored. |
-| Indexer | `scripts/rag_index.py` | Scans `concepts, entities, sources, topics, notes, queries` (skips `.obsidian`, `indexes`, `templates`), parses frontmatter, chunks by section, embeds via LM Studio `/v1/embeddings`. Incremental by content hash; dry-run default, `--live` to write, `--rebuild` for full re-embed. |
-| Retriever | `scripts/rag_search.py` | Hybrid scoring: vector similarity (24 initial candidates) + lexical stem/tag boosts (+0.35 stem, +0.15 tag) + 1-hop graph expansion over `edges` (×0.6 factor) − stub penalty (−0.10); returns top 10. Also a CLI (`--show-scores`, `--self-test`). |
+| Config | `settings/core/rag.toml` | Vault paths (**the** path authority), LM Studio endpoint, embedding model name and its task prefixes, chunking parameters |
+| Store | `rag_store/akira.sqlite` | For the notes: `pages`, `edges` (typed relations plus wikilinks) and `chunks` (one per `##` section, max 1600 chars, 200 overlap, with "title - section" on each piece; sections that are only lists of links are left out). For the originals: `originals` (full text) and `passages` (pieces with page, slide or minute). `chunks_fts` and `passages_fts` are the exact-word indexes (SQLite FTS5, accents ignored). Regenerable and gitignored, **except `rag_store/originals/`**: texts you recover by hand (transcripts, read scans), listed in its `index.csv` with the columns `note` and `file`. |
+| Indexer | `scripts/rag_index.py` | Scans `concepts, entities, sources, topics, projects, notes, queries` with their subfolders (skips `.obsidian`, `indexes`, `templates`), parses frontmatter, chunks by section, embeds via LM Studio `/v1/embeddings`. Incremental by content hash; dry-run default, `--live` to write, `--rebuild` for full re-embed. |
+| Originals indexer | `scripts/rag_originals.py` | Finds the original of each source note (`rag_store/originals/index.csv`, then the note's own path, then its Zotero key) and indexes it whole: PDF, PPTX, HTML, TXT. Dry-run default, `--live`, `--self-test`. |
+| Retriever | `scripts/rag_search.py` | Orders notes by meaning and keeps the 4th and 6th places for the best exact-word results (the first two when the search is a single word); originals mix both lists. No bonuses for tags or names, and no graph: they were removed on 2026-12-24 because they made results worse. The model reads Spanish and English since 2026-12-24 (EmbeddingGemma 2); for the originals it still helps to give the question in both (`--also`). Without LM Studio it still answers by exact word. |
 | Shared lib | `scripts/rag_utils.py` | Config loading, **vault-path sanity check** (refuses to run if the path doesn't contain `concepts/` — the nested-path guard), frontmatter/wikilink parsing, DB and embedding helpers. |
-| MCP server | `scripts/akira_mcp.py` | Exposes to LM Studio: `search_akira` (retrieval with stub labels + an instruction to log the query), `read_page` (full page by stem), `save_query` (writes an answer digest to `queries/`). **`save_query` is the ONLY write path; knowledge pages are read-only by construction.** **[UNVERIFIED]** — never actually connected to LM Studio's `mcp.json` and run against this vault; `queries/` is empty. |
+| MCP server | `scripts/akira_mcp.py` | Exposes `search_akira` (notes and originals), `read_page`, `what_links_here`, `read_original` (a source's own text, in parts) and `save_query` (writes an answer digest to `queries/`, only when the user asks). **`save_query` is the ONLY write path; knowledge pages are read-only by construction.** Register it in Claude Code with `claude mcp add akira -- python C:/path/to/Akira/scripts/akira_mcp.py`. |
 | PDF splitter | `scripts/split_pdf.py` | Splits oversized PDF attachments into `_partNN-of-MM.pdf` chunks that fit Claude's Read tool limits (20MB / 20 pages), for the fill pipeline's visual-reading path (`pypdf`). |
-| Ad-hoc helper | `lm.py` (repo root) | One-shot prompt offload to whatever chat model LM Studio has loaded; used by batch-rewrite tooling. |
+| Ad-hoc helper | `scripts/lm.py` | One-shot prompt offload to whatever chat model LM Studio has loaded; used by batch-rewrite tooling. |
 
 ### 6.2 Operational rules
 
-- LM Studio must have a properly-typed **embeddings** model loaded (`text-embedding-nomic-embed-text-v1.5`; jina v5 is typed `llm` and breaks `/v1/embeddings`). Chat model is independent (`qwen3-vl-8b-instruct` currently).
-- **Reindex after every content batch**: `python scripts/rag_index.py --live` joins the maintenance loop next to index regeneration. Changing embedding model = edit `rag.toml` + `--rebuild --live`.
+- LM Studio must have a properly-typed **embeddings** model available (`text-embedding-embeddinggemma-2`; jina v5 and Nemotron 3 Embed are typed `llm` and `/v1/embeddings` refuses them).
+- **Reindex after every content batch**: `python scripts/rag_index.py --live`, and `python scripts/rag_originals.py --live` when sources were added or changed, next to index regeneration.
+- **Read the original, not Zotero's cache**: `.zotero-ft-cache` stops at 100 pages and says nothing about it. Changing embedding model = edit `rag.toml` + `rag_index.py --rebuild --live` + `rag_originals.py --live`.
 - MCP `mcp.json` paths use forward slashes (LM Studio gotcha).
 - `queries/` pages are normal vault pages (indexed, linkable) but are machine-written; humans curate or archive them, they don't hand-write there.
 
@@ -328,13 +305,13 @@ All scripts live in `scripts/`, are Python 3, and share a contract: **dry-run by
 | Script | Does |
 |---|---|
 | `find_missing_pages.py` | Scans dead wikilinks → regenerates `indexes/missing-pages.md` |
-| `audit_page_quality.py` | Per-page quality audit against the Page Standard; writes the tiered worklist that feeds the LM Studio rewrite runners (§7.5) |
+| `audit_page_quality.py` | Checks every page against `STYLE-GUIDE.md` (`--page <stem>` for one page); writes the tiered worklist that feeds the LM Studio rewrite runners (§7.5) |
 
 ### 7.2 Fix & maintain (dry-run → `--live`)
 
 | Script | Does |
 |---|---|
-| `zotero_sync.py` | The Zotero ingest pipeline of §5.2: Better BibTeX JSON → stubs + bridge ledger + log (`--self-test` available). **[UNVERIFIED against this vault]** — see the known deviation note in §5.2. |
+| `zotero_sync.py` | The Zotero ingest pipeline of §5.2: Zotero export → stubs + bridge ledger + log (`--self-test` available). |
 
 ### 7.5 LLM offload
 
@@ -345,14 +322,14 @@ All scripts live in `scripts/`, are Python 3, and share a contract: **dry-run by
 
 ### 7.7 Unattended fill orchestration (`workers/`)
 
-Not part of the original design — built to get the 198-page `MD/FILL-SOURCES.md`
-work order done without a human babysitting every page. One-time catch-up
+Not part of the original design — built to get a large `MD/FILL-SOURCES.md`
+backlog done without a human babysitting every page. One-time catch-up
 scaffolding, not a permanent service; a future session can delete `workers/`
 once there's no large backlog to burn through.
 
 | Script | Does |
 |---|---|
-| `night_worker.py` | Loops spawning `claude --dangerously-skip-permissions -p "..."` sessions, one unfinished page per session. Detects Claude usage-limit rate-limiting (429/"session limit" text) and stops cleanly instead of burning the rest of its session budget on instant failures; kills and skips any session that hangs past a 20-min timeout. |
+| `night_worker.py` | Loops spawning `claude --dangerously-skip-permissions -p "..."` sessions, one unfinished page per session. Detects Claude usage-limit rate-limiting (429/"session limit" text) and sleeps until the limit resets instead of burning the rest of its session budget on instant failures; kills and skips any session that hangs past a 20-min timeout. |
 | `local_night_worker.py` | Same loop, but calls LM Studio directly (`/v1/chat/completions`) instead of spawning Claude sessions — no usage limit, fully offline. Text-only: image-only PDFs it can't extract text from are left with `TODO` for `night_worker.py` (Claude can visually read PDF pages) to pick up. |
 | `worker_common.py` | Shared claim/release file-lock (one `.claims/{stem}.lock` per page) so both workers can run **simultaneously** against the same folder pool without redoing each other's pages. |
 
@@ -363,25 +340,21 @@ either one dying mid-run just means the other picks up the slack next pass.
 ### 7.8 How they interact
 
 ```
-Zotero (Better BibTeX JSON export)          path\to\zotero-inbox\{cluster}\ (manual staging,
-      │                                      §5.2 known-deviation pipeline)
-      ▼                                            │
-zotero_sync.py ──writes──► sources/*.md            ▼
-      │  [unverified            ▲          source-drafts/ + sources-zotero/ (TODO-marked drafts)
-      │   this vault]            │                 │
-      ▼                          │          workers/night_worker.py ◄─┐ claim/release via
-zotero-bridge.md                 │          workers/local_night_worker.py ─┘ worker_common.py
-log/ingest.md                    │                 │ (fills TODO → real content)
-                                  │                 ▼
-                                  └── promotion into sources/ (topics: derived from
-                                       source-folder structure, §4.1)
-                                                     │
-                                                     ▼
-        find_missing_pages.py (dead-link audit)      rag_index.py --live ──► rag_store/
-                                                      │
-                                             rag_search.py ◄── akira_mcp.py ◄── LM Studio
-                                                      │ [unverified this vault]
-                                             queries/*.md (save_query)
+Zotero database
+      │  zotero_export_from_db.py (reads a copy)
+      ▼
+rag_store/bbt-export.json
+      │  zotero_sync.py --live ──► zotero-bridge.md, log/ingest.md
+      ▼
+sources/*.md (stubs marked TODO)
+      │  a Claude Code session, workers/night_worker.py or workers/local_night_worker.py
+      ▼
+sources/*.md (full pages) ──► topics/ ──► concepts/ and entities/
+      │  audit_page_quality.py, find_missing_pages.py, build_index.py
+      ▼
+rag_index.py --live and rag_originals.py --live ──► rag_store/akira.sqlite
+      │
+rag_search.py, akira_mcp.py ◄── Claude Code or LM Studio ──► queries/*.md (save_query)
 ```
 
 ---
@@ -395,7 +368,7 @@ Non-negotiable rules any tool or session must preserve:
 3. **No orphans** — every new page is linked from at least one existing page.
 4. **No duplicates** — check stems, staged pages, and missing-pages before creating; merge instead of double-creating (`dup-whitelist.md` lists intentional exceptions).
 5. **Zotero-only sources** — no source page without a `zotero-key`; no PDFs in the repo; the bridge ledger is the dedup authority.
-6. **Generated content is never hand-edited** — `indexes/`, "Cited In" sections, `zotero-bridge.md`, `rag_store/`.
+6. **Generated content is never hand-edited** — `indexes/`, `zotero-bridge.md`, `rag_store/`.
 7. **Contradiction pairs same-session** — `challenges`/`challenged-by` added together when the critique is ingested, never deferred.
 8. **Archive, never delete** — retired pages → `settings/archive/{category}/` with archive frontmatter, inbound links rewritten first, logged to `ops.md`.
 9. **Append-only logs** — `settings/log/ingest.md` and `ops.md`: `YYYY-MM-DD | action | target | detail`.
@@ -403,7 +376,7 @@ Non-negotiable rules any tool or session must preserve:
 11. **Session continuity** — multi-step tasks write `settings/session.md` (gitignored); new sessions read it first.
 12. **Reindex discipline** — after any content batch: regenerate affected `indexes/`, rerun `find_missing_pages.py`, run `rag_index.py --live`.
 13. **Vault path from config** — every tool resolves the vault via `rag.toml`; `rag_utils.resolve_vault_path` refuses paths without `concepts/` inside.
-14. **No new files at repo root if a folder exists for that content type.** Docs go in `MD/` (never a loose `.md` at root), Python tooling goes in `scripts/` (maintenance layer) or `workers/` (fill-orchestration), logs go in `logs/`. `lm.py` is the one deliberate exception — see §2's layout, it's called out there by name. Before creating anything at root, check whether an existing folder already owns that file type; if one does, the file goes there, full stop.
+14. **No new files at repo root if a folder exists for that content type.** Docs go in `MD/` (never a loose `.md` at root), Python tooling goes in `scripts/` (maintenance layer) or `workers/` (fill-orchestration), logs go in `logs/`. Before creating anything at root, check whether an existing folder already owns that file type; if one does, the file goes there, full stop.
 
 ---
 
@@ -437,10 +410,10 @@ What a fresh machine needs to run the full system:
 
 | Component | Requirement |
 |---|---|
-| Python | 3.11+ (3.13 in use; `tomllib` requires ≥3.11). Third-party packages: `numpy`, `requests`, `pyyaml`, `mcp`, `pypdf` |
+| Python | 3.11+ (3.13 in use; `tomllib` requires ≥3.11). Third-party packages: `numpy`, `requests`, `pyyaml`, `mcp` (1.x; version 2 renamed what the server uses), `pypdf`, `pymupdf`, `python-pptx`, `beautifulsoup4` |
 | Obsidian | Any recent version; open the **inner** vault folder, not the repo root |
-| Zotero | Desktop app + **Better BibTeX** plugin (citekeys + JSON export). Storage stays at its default location; the vault only stores paths into it |
-| LM Studio | Local server on `127.0.0.1:1234` with two models loaded: an **embeddings**-typed model (`text-embedding-nomic-embed-text-v1.5`) and any chat model. Only needed for RAG/rewrite work — the vault, scripts, and ingest pipeline all function without it |
+| Zotero | Desktop app. Better BibTeX is optional. Set the path of its `storage` folder in `rag.toml`; the vault only stores paths into it |
+| LM Studio | Local server on `127.0.0.1:1234` with two models loaded: an **embeddings**-typed model (`text-embedding-embeddinggemma-2`) and any chat model. Only needed for RAG/rewrite work — the vault, scripts, and ingest pipeline all function without it |
 | Git | Standard; no LFS (no binaries in the repo) |
 
 First-run order: clone → set both paths in `settings/core/rag.toml` → `python scripts/rag_index.py --live` (builds the RAG store from scratch; it is gitignored, so every clone starts empty).
@@ -455,16 +428,15 @@ Windows notes: script paths in configs use forward slashes for LM Studio's `mcp.
 |---|---|
 | Vault content | `akira/` (nested) — open in Obsidian |
 | Canonical paths | `settings/core/rag.toml` |
-| Topic derivation | source-folder structure, NOT `MD/topics.md` (§4.1) |
-| Tag registry | `settings/core/tags.md` — built 2026-07-17 |
+| Topic derivation | your Zotero collections (§4.1) |
+| Tag registry | `settings/core/tags.md` |
 | Frontmatter schema | `settings/core/relations.md` — **[NOT YET BUILT]**; `akira/templates/*.md` are the working reference in the meantime |
-| Docs | `MD/` — this file, `SOURCES.md`, `FILL-SOURCES.md`, `FILL-LOG.md`, `BUILD-TOPICS.md`, `BUILD-CONCEPTS.md`, `CONCEPT-LOG.md`, `topics.md` (superseded) |
-| Source ingest (designed) | Zotero → Better BibTeX JSON export → `scripts/zotero_sync.py --live` — **[unverified against this vault]** |
-| Source ingest (actually used) | `MD/FILL-SOURCES.md`'s pipeline → `workers/night_worker.py` + `workers/local_night_worker.py` → promotion into `akira/sources/` |
-| Dedup ledger | `settings/core/zotero-bridge.md` — **[NOT YET BUILT]** |
+| How to write a page | `MD/STYLE-GUIDE.md` |
+| Source ingest | `scripts/zotero_export_from_db.py` → `scripts/zotero_sync.py --live` → filled with `MD/FILL-SOURCES.md` |
+| Dedup ledger | `settings/core/zotero-bridge.md`, written by `zotero_sync.py` |
 | Dead links | `akira/indexes/missing-pages.md` ← `python scripts/find_missing_pages.py` |
 | RAG reindex | `python scripts/rag_index.py --live` |
 | RAG query CLI | `python scripts/rag_search.py "question"` |
-| MCP server | `scripts/akira_mcp.py` — **[unverified against this vault]**; `queries/` is empty |
-| Logs | `logs/night_worker.log`, `logs/local_night_worker.log`; `settings/log/` — **[NOT YET BUILT]** |
+| MCP server | `scripts/akira_mcp.py` |
+| Logs | `logs/night_worker.log`, `logs/local_night_worker.log`; `settings/log/ingest.md` and `ops.md` |
 | Commit format | `type(category): description` |
