@@ -4,6 +4,8 @@ Akira is a template for an **Obsidian-based Second Brain** with **RAG and Zotero
 
 <img width="1286" height="781" alt="image_2026-07-17_233204670" src="https://github.com/user-attachments/assets/e010ac74-4821-4af2-b809-01a004cf04ac" />
 
+> **Updated December 2026:** one page format for the whole vault, search over the full original documents, no Better BibTeX needed, and a template that works from a fresh clone. See [what changed](../../releases/tag/v2026.12).
+
 Four principles (full spec in [`MD/AKIRA-V3.md`](MD/AKIRA-V3.md)):
 
 1. **Script-first** — anything mechanical (scanning, linking, indexing, auditing) is a script in `scripts/`. AI is used only where judgment is irreducible: writing prose, deciding merges, evaluating scope.
@@ -53,3 +55,7 @@ Two phases touch Zotero differently, and neither one writes to it:
 **Requirements:** Python 3.11+, [Claude Code](https://claude.com/claude-code), [LM Studio](https://lmstudio.ai) with an embedding model, [Zotero](https://zotero.org), [Obsidian](https://obsidian.md) for browsing. Better BibTeX is optional.
 
 See **[USAGE.md](USAGE.md)** for the full script reference and the agent workflow.
+
+## License
+
+MIT: you can use, change and share this template as long as you keep the copyright notice.
